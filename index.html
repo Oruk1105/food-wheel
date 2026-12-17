@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>今天吃什麼轉盤</title>
+<meta name="claude:search" content="用手機定位搜尋方圓一公里內的餐廳、小吃和咖啡店，按菜系自動分類後放到彩色轉盤上，轉一下決定今天吃什麼。可以先轉類別再轉店家，結果附距離、步行時間和地圖連結。類似美食輪盤、午餐抽籤、隨機選餐廳。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&family=Noto+Sans+SC:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1a1412);--ink:light-dark(#1d1a17,#f6efe9);--red:#e8432e;--yel:#ffc531;--soft:light-dark(#fff3e6,#2a201c);--mute:light-dark(#6b625c,#b8aca4);--line:light-dark(#efe2d6,#3a2e29)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans SC",system-ui,sans-serif;overflow-x:clip}
+header{background:var(--red);color:#fff;padding:18px max(16px,5vw) 22px}
+h1{font:400 clamp(32px,7vw,48px)/1.05 "ZCOOL KuaiLe","Noto Sans SC",sans-serif;margin:0}
+header p{margin:6px 0 0;opacity:.92}
+.loc{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+button,input,select{font:inherit;font-size:16px;min-height:44px;border-radius:12px;border:0}
+button{cursor:pointer;padding:0 16px;font-weight:700}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+.loc button{background:#fff;color:var(--red)}
+.loc .ghost{background:rgba(255,255,255,.18);color:#fff}
+.loc input{flex:1 1 180px;padding:0 12px;background:#fff;color:#1d1a17}
+#status{margin:10px 0 0;font-size:15px;min-height:1.5em}
+main{max-width:1240px;margin:0 auto;padding:20px max(16px,4vw) 40px;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px}
+@media(max-width:800px){main{grid-template-columns:minmax(0,1fr)}}
+.tabs{display:flex;gap:6px;background:var(--soft);padding:5px;border-radius:14px}
+.tabs button{flex:1;background:none;color:var(--ink)}
+.tabs button[aria-selected=true]{background:var(--red);color:#fff}
+.wheelbox{position:relative;width:min(100%,460px);margin:18px auto 0;aspect-ratio:1}
+#wheel{width:100%;height:100%;display:block;transition:transform 4.2s cubic-bezier(.12,.75,.12,1);filter:drop-shadow(0 10px 18px rgba(80,30,10,.25))}
+.pin{position:absolute;left:50%;top:-6px;transform:translateX(-50%);width:0;height:0;border-left:16px solid transparent;border-right:16px solid transparent;border-top:30px solid var(--ink);z-index:2}
+#spin{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:26%;aspect-ratio:1;border-radius:50%;background:var(--yel);color:#1d1a17;font:400 clamp(18px,4vw,26px) "ZCOOL KuaiLe",sans-serif;box-shadow:0 0 0 6px var(--bg),0 6px 14px rgba(0,0,0,.25);padding:0}
+#spin:disabled{opacity:.6;cursor:wait}
+.filter{display:flex;gap:8px;align-items:center;margin-top:14px;flex-wrap:wrap}
+.filter select{flex:1;padding:0 10px;background:var(--soft);color:var(--ink);border:1px solid var(--line)}
+.filter button{background:var(--soft);color:var(--ink);border:1px solid var(--line)}
+#result{margin-top:18px;background:var(--yel);color:#1d1a17;border-radius:18px;padding:16px 18px}
+#result[hidden]{display:none}
+#result h2{font:400 30px/1.1 "ZCOOL KuaiLe",sans-serif;margin:0 0 4px}
+#result p{margin:0}
+#result .act{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+#result a,#result button{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:12px;background:#1d1a17;color:#fff;text-decoration:none;font-weight:700}
+#result button.alt{background:#fff;color:#1d1a17}
+h3{font:700 18px/1.3 "Noto Sans SC",sans-serif;margin:0 0 10px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{background:var(--soft);color:var(--ink);border:2px solid transparent;font-weight:400;padding:0 12px}
+.chip b{margin-left:6px;color:var(--red)}
+.chip[aria-pressed=true]{border-color:var(--red);background:var(--bg)}
+.chip[aria-pressed=false]{opacity:.5;text-decoration:line-through}
+.note{color:var(--mute);font-size:14px;margin:8px 0 0}
+ol{list-style:none;margin:18px 0 0;padding:0;border-top:2px solid var(--ink)}
+li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:10px 0;border-bottom:1px solid var(--line)}
+li a{color:var(--ink);font-weight:700;text-decoration:none}
+li a:hover{color:var(--red)}
+li small{color:var(--mute);font-size:13px;grid-column:1}
+li span{grid-row:1/3;grid-column:2;align-self:center;font-weight:700;color:var(--red);white-space:nowrap}
+.radius{display:flex;gap:6px;margin-top:12px;align-items:center;flex-wrap:wrap}
+.radius button{background:var(--soft);color:var(--ink);padding:0 12px}
+.radius button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+@media(prefers-reduced-motion:reduce){#wheel{transition-duration:.01s}}
+</style>
+</head>
+<body>
+<header>
+  <h1>今天吃什麼？</h1>
+  <p>找出你附近的美食，按類別放上轉盤，轉一下就決定。</p>
+  <div class="loc">
+    <button id="gps">用我的位置</button>
+    <input id="addr" placeholder="或輸入地址 / 地標" autocomplete="street-address">
+    <button id="go" class="ghost">搜尋</button>
+    <button id="demo" class="ghost">看範例</button>
+  </div>
+  <p id="status">點「用我的位置」開始。</p>
+</header>
+<main>
+  <section>
+    <div class="tabs" role="tablist">
+      <button id="tCat" role="tab" aria-selected="true">轉類別</button>
+      <button id="tPlace" role="tab" aria-selected="false">轉店家</button>
+    </div>
+    <div class="filter" id="pf" hidden>
+      <select id="catSel" aria-label="類別"></select>
+      <button id="shuffle">換一批</button>
+    </div>
+    <div class="wheelbox">
+      <div class="pin"></div>
+      <svg id="wheel" viewBox="-100 -100 200 200" role="img" aria-label="轉盤"></svg>
+      <button id="spin">轉！</button>
+    </div>
+    <div id="result" hidden aria-live="polite"></div>
+  </section>
+  <section>
+    <h3>類別（點選可排除）</h3>
+    <div class="chips" id="chips"></div>
+    <div class="radius">範圍：
+      <button data-r="500" aria-pressed="false">500 m</button>
+      <button data-r="1000" aria-pressed="true">1 km</button>
+      <button data-r="2000" aria-pressed="false">2 km</button>
+    </div>
+    <p class="note" id="src">資料來自 OpenStreetMap，部分小店可能沒收錄。</p>
+    <ol id="list"></ol>
+  </section>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COLORS=['#e8432e','#ffc531','#ff8a3d','#2f9e6b','#c2185b','#3d7be8','#8e5bd8','#14a3a8','#d4862c','#5a3e36'];
+// [類別, cuisine 標籤正則, 名稱關鍵詞正則]
+const CATS=[
+ ['火鍋',/^(hot_?pot|shabu.*|sukiyaki|mala.*)$/,/火锅|火鍋|涮|麻辣烫|麻辣燙|鍋物|锅物|shabu|hot ?pot/i],
+ ['燒烤',/^(bbq|barbecue|grill|yakiniku|korean_bbq|kebab_grill|skewer.*)$/,/烧烤|燒烤|烤肉|串|bbq|燒肉|烧肉/i],
+ ['日料',/^(japanese|sushi|ramen|udon|soba|tempura|izakaya|donburi|tonkatsu|yakitori|okonomiyaki|takoyaki|curry_japanese)$/,/寿司|壽司|拉面|拉麵|丼|居酒屋|日式|日本|烏龍|乌冬|sushi|ramen/i],
+ ['韓料',/^(korean|korean_.*)$/,/韩|韓|부|bibimbap/i],
+ ['東南亞',/^(thai|vietnamese|pho|indonesian|malaysian|singaporean|filipino|asian|laotian|burmese|cambodian)$/,/泰|越南|南洋|叻沙|河粉|thai|pho/i],
+ ['印度中東',/^(indian|curry|kebab|turkish|lebanese|middle_eastern|arab|persian|falafel|nepalese|pakistani)$/,/印度|咖喱|咖哩|kebab|土耳其/i],
+ ['麵食餃子',/^(noodle.*|dumpling.*|beef_noodle|lanzhou.*|wonton)$/,/面|麵|饺|餃|馄饨|餛飩|抄手|拉面/],
+ ['中式',/^(chinese|cantonese|sichuan|hunan|taiwanese|dim_sum|shanghai.*|hong_kong|hakka|beijing|dongbei|xinjiang|yunnan|fujian|teochew|congee)$/,/饭馆|飯館|菜馆|菜館|小炒|热炒|熱炒|快炒|川菜|湘菜|粤菜|粵菜|港式|茶餐厅|茶餐廳|点心|點心|粥|饭|飯|便當|便当|食堂/],
+ ['西餐',/^(italian|pizza|pasta|french|steak.*|american|mexican|spanish|german|greek|western|european|brunch|diner|tapas|bistro|seafood|international)$/,/意大利|義大利|披萨|披薩|牛排|西餐|早午餐|pizza|pasta|bistro|trattoria/i],
+ ['快餐',/^(burger|chicken|fried_chicken|sandwich|hot_dog|fish_and_chips|fast_food|kebab_fast)$/,/汉堡|漢堡|炸鸡|炸雞|麦当劳|麥當勞|肯德基|kfc|mcdonald|subway|burger/i],
+ ['咖啡甜點',/^(coffee_shop|coffee|cafe|tea|bubble_tea|dessert|cake|bakery|ice_cream|donut|crepe|waffle|pastry|frozen_yogurt|juice)$/,/咖啡|奶茶|甜品|甜点|甜點|蛋糕|面包|麵包|烘焙|豆花|冰|茶|coffee|cafe|café|bakery/i],
+ ['小吃早餐',/^(breakfast|snack|street_food|regional|local|bento|rice|soup|porridge)$/,/小吃|早餐|早点|早點|豆浆|豆漿|煎饼|煎餅|包子|肉圆|肉圓|蚵仔|卤|滷/],
+];
+const S={lat:null,lon:null,r:1000,places:[],off:new Set(),tab:'cat',items:[],rot:0,busy:false,demo:false,catSel:'全部'};
+try{(JSON.parse(localStorage.getItem('fw-off')||'[]')).forEach(c=>S.off.add(c))}catch(e){}
+const save=()=>{try{localStorage.setItem('fw-off',JSON.stringify([...S.off]))}catch(e){}};
+
+function classify(t){
+  const toks=(t.cuisine||'').toLowerCase().split(/[;,]\s*/).filter(Boolean);
+  for(const [c,re] of CATS) if(toks.some(x=>re.test(x))) return c;
+  const n=(t.name||'')+' '+(t['name:en']||'');
+  for(const [c,,re] of CATS) if(re.test(n)) return c;
+  const a=t.amenity;
+  if(a==='cafe'||a==='ice_cream') return '咖啡甜點';
+  if(a==='fast_food') return '快餐';
+  if(a==='food_court') return '小吃早餐';
+  return '其他餐廳';
+}
+function dist(a,b,c,d){const R=6371000,r=Math.PI/180,x=(c-a)*r,y=(d-b)*r,h=Math.sin(x/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin(y/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+const fmtD=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(1)+' km';
+const walk=m=>Math.max(1,Math.round(m/80))+' 分鐘步行';
+const mapUrl=p=>p.demo?'https://www.openstreetmap.org/':'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p.lat.toFixed(6)+','+p.lon.toFixed(6));
+const status=t=>{$('status').textContent=t};
+
+const EPS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+async function fetchPlaces(){
+  const q=`[out:json][timeout:25];nwr["amenity"~"^(restaurant|fast_food|cafe|food_court|ice_cream)$"]["name"](around:${S.r},${S.lat},${S.lon});out center tags;`;
+  let err;
+  for(const ep of EPS){
+    try{
+      const res=await fetch(ep,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+      if(!res.ok) throw new Error('HTTP '+res.status);
+      const j=await res.json();
+      return j.elements.map(e=>{const la=e.lat??e.center?.lat,lo=e.lon??e.center?.lon;return{name:e.tags.name,lat:la,lon:lo,cat:classify(e.tags),cuisine:e.tags.cuisine||'',d:dist(S.lat,S.lon,la,lo)}}).filter(p=>p.lat!=null).sort((a,b)=>a.d-b.d);
+    }catch(e){err=e}
+  }
+  throw err||new Error('搜尋失敗');
+}
+async function load(){
+  S.demo=false;
+  status('正在搜尋方圓 '+fmtD(S.r)+' 的美食…');
+  try{
+    S.places=await fetchPlaces();
+    if(!S.places.length){status('這個範圍內沒找到餐廳，試試擴大範圍。');}
+    else status('找到 '+S.places.length+' 家店。先轉類別，或直接轉店家！');
+    $('src').textContent='資料來自 OpenStreetMap，部分小店可能沒收錄。';
+  }catch(e){
+    status('搜尋失敗（'+e.message+'），可能是網路被擋住了。可以先「看範例」。');
+    S.places=[];
+  }
+  render();
+}
+function locate(){
+  if(!navigator.geolocation){status('這個瀏覽器無法定位，請輸入地址。');return}
+  const framed=(()=>{try{return window.top!==window}catch(e){return true}})();
+  if(!window.isSecureContext){status('定位只能在 https 網址下使用，請改用 https 網址開啟這個頁面。');return}
+  status('正在取得你的位置…（請允許定位權限）');
+  navigator.geolocation.getCurrentPosition(p=>{S.lat=p.coords.latitude;S.lon=p.coords.longitude;load()},
+    e=>status(framed&&e.code===1?'這個預覽畫面不允許定位。請用瀏覽器直接開啟這個 App 的網址，就能使用 GPS。':'無法取得位置：'+(e.code===1?'定位權限被拒絕，請到瀏覽器或手機設定裡允許「位置」':e.message||'未知錯誤')+'。也可以輸入地址，或「看範例」。'),
+    {enableHighAccuracy:true,timeout:15000,maximumAge:60000});
+}
+async function geocode(){
+  const q=$('addr').value.trim(); if(!q) return;
+  status('正在查詢「'+q+'」…');
+  try{
+    const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(q));
+    const j=await r.json();
+    if(!j.length){status('找不到這個地址，換個寫法試試。');return}
+    S.lat=+j[0].lat;S.lon=+j[0].lon;load();
+  }catch(e){status('地址查詢失敗（'+e.message+'）。')}
+}
+function demo(){
+  S.demo=true;S.lat=25.04;S.lon=121.53;
+  const raw=[['阿財牛肉麵','麵食餃子'],['老四川麻辣火鍋','火鍋'],['鼎香小籠包','麵食餃子'],['一番拉麵','日料'],['鮨田壽司','日料'],['首爾部隊鍋','韓料'],['明洞炸雞','韓料'],['曼谷街頭泰式','東南亞'],['西貢河粉','東南亞'],['孟買咖哩屋','印度中東'],['港記茶餐廳','中式'],['家常小炒','中式'],['阿嬤便當','中式'],['Trattoria 小意','西餐'],['炭烤牛排館','西餐'],['夜市燒烤串','燒烤'],['燒肉達人','燒烤'],['街角漢堡','快餐'],['金拱門','快餐'],['晨光早餐店','小吃早餐'],['豆漿大王','小吃早餐'],['巷口咖啡','咖啡甜點'],['芒果冰屋','咖啡甜點'],['半糖奶茶','咖啡甜點']];
+  S.places=raw.map(([name,cat],i)=>{const a=i*2.4,rr=80+((i*137)%880);const lat=S.lat+Math.cos(a)*rr/111000,lon=S.lon+Math.sin(a)*rr/101000;return{name,cat,lat,lon,d:dist(S.lat,S.lon,lat,lon),demo:true}}).sort((a,b)=>a.d-b.d);
+  status('這是範例資料。用你的位置就會換成真實的附近店家。');
+  $('src').textContent='範例資料，店名為虛構。';
+  render();
+}
+
+const pool=()=>S.places.filter(p=>!S.off.has(p.cat));
+const cats=()=>{const m=new Map();S.places.forEach(p=>m.set(p.cat,(m.get(p.cat)||0)+1));return [...m].sort((a,b)=>b[1]-a[1])};
+function pick(arr,n){const a=arr.slice();for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a.slice(0,n)}
+function buildItems(){
+  if(S.tab==='cat'){S.items=cats().filter(([c])=>!S.off.has(c)).map(([c,n])=>({label:c,cat:c,n}))}
+  else{const src=pool().filter(p=>S.catSel==='全部'||p.cat===S.catSel);S.items=pick(src,12).map(p=>({label:p.name,place:p}))}
+}
+function drawWheel(){
+  const w=$('wheel'),it=S.items,n=it.length;
+  if(!n){w.innerHTML='<circle r="98" fill="var(--soft)" stroke="var(--line)"/><text y="-40" text-anchor="middle" font-size="9" fill="currentColor">還沒有選項</text>';return}
+  const a=2*Math.PI/n;let s='';
+  it.forEach((x,i)=>{
+    const a0=i*a-Math.PI/2,a1=a0+a,col=(i===n-1&&n>1&&n%COLORS.length===1)?COLORS[2]:COLORS[i%COLORS.length];
+    const p=(t)=>(98*Math.cos(t)).toFixed(2)+' '+(98*Math.sin(t)).toFixed(2);
+    s+=n===1?`<circle r="98" fill="${col}"/>`:`<path d="M0 0L${p(a0)}A98 98 0 ${a>Math.PI?1:0} 1 ${p(a1)}Z" fill="${col}" stroke="#fff" stroke-width="1"/>`;
+    const mid=(i+.5)*a*180/Math.PI,lab=[...x.label];const t=lab.length>7?lab.slice(0,6).join('')+'…':x.label;
+    const dark=['#ffc531','#ff8a3d','#d4862c'].includes(col);
+    s+=`<text transform="rotate(${mid-90}) translate(90 0)" text-anchor="end" dominant-baseline="middle" font-size="${n>10?8:9.5}" font-weight="700" fill="${dark?'#1d1a17':'#fff'}" font-family="Noto Sans SC,sans-serif">${esc(t)}${x.n?' · '+x.n:''}</text>`;
+  });
+  w.innerHTML=s+'<circle r="98" fill="none" stroke="#fff" stroke-width="3"/>';
+}
+function render(){
+  const cs=cats();
+  $('chips').innerHTML=cs.length?cs.map(([c,n])=>`<button class="chip" data-c="${esc(c)}" aria-pressed="${!S.off.has(c)}">${esc(c)}<b>${n}</b></button>`).join(''):'<p class="note">定位後會在這裡列出附近的美食類別。</p>';
+  const opts=['全部',...cs.filter(([c])=>!S.off.has(c)).map(([c])=>c)];
+  if(!opts.includes(S.catSel)) S.catSel='全部';
+  $('catSel').innerHTML=opts.map(c=>`<option ${c===S.catSel?'selected':''}>${esc(c)}</option>`).join('');
+  const list=pool().filter(p=>S.tab==='cat'||S.catSel==='全部'||p.cat===S.catSel);
+  $('list').innerHTML=list.slice(0,80).map(p=>`<li><a href="${esc(mapUrl(p))}" target="_blank" rel="noopener">${esc(p.name)}</a><small>${esc(p.cat)}${p.cuisine?' · '+esc(p.cuisine.replace(/_/g,' ')):''}</small><span>${fmtD(p.d)}</span></li>`).join('');
+  buildItems();drawWheel();
+}
+function setTab(t){
+  S.tab=t;$('tCat').setAttribute('aria-selected',t==='cat');$('tPlace').setAttribute('aria-selected',t==='place');
+  $('pf').hidden=t!=='place';render();
+}
+function spin(){
+  if(S.busy) return;
+  if(!S.items.length){status(S.places.length?'所有類別都被排除了，點一下類別把它加回來。':'先定位或看範例，才有東西可以轉喔。');return}
+  S.busy=true;$('spin').disabled=true;$('result').hidden=true;
+  const n=S.items.length,i=Math.random()*n|0,seg=360/n;
+  const target=-(i+.5)*seg+(Math.random()-.5)*seg*.7;
+  const cur=((S.rot%360)+360)%360,want=((target%360)+360)%360;
+  S.rot+=360*6+((want-cur+360)%360);
+  $('wheel').style.transform=`rotate(${S.rot}deg)`;
+  const done=()=>{S.busy=false;$('spin').disabled=false;showResult(S.items[i])};
+  matchMedia('(prefers-reduced-motion: reduce)').matches?setTimeout(done,50):setTimeout(done,4300);
+}
+function showResult(x){
+  const r=$('result');r.hidden=false;
+  if(x.cat){
+    r.innerHTML=`<p>今天就吃</p><h2>${esc(x.cat)}</h2><p>附近有 ${x.n} 家可以選。</p><div class="act"><button id="toPlace">在這類裡轉店家</button><button class="alt" id="again">再轉一次</button></div>`;
+    $('toPlace').onclick=()=>{S.catSel=x.cat;setTab('place');r.hidden=true};
+  }else{
+    const p=x.place;
+    r.innerHTML=`<p>${esc(p.cat)} · ${fmtD(p.d)} · ${walk(p.d)}</p><h2>${esc(p.name)}</h2><div class="act"><a href="${esc(mapUrl(p))}" target="_blank" rel="noopener">開啟地圖導航</a><button class="alt" id="again">不想吃，再轉</button></div>`;
+  }
+  $('again').onclick=spin;
+}
+
+$('gps').onclick=locate;$('go').onclick=geocode;$('demo').onclick=demo;
+$('addr').addEventListener('keydown',e=>{if(e.key==='Enter')geocode()});
+$('spin').onclick=spin;
+$('tCat').onclick=()=>setTab('cat');$('tPlace').onclick=()=>setTab('place');
+$('catSel').onchange=e=>{S.catSel=e.target.value;render()};
+$('shuffle').onclick=()=>{buildItems();drawWheel()};
+$('chips').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const c=b.dataset.c;S.off.has(c)?S.off.delete(c):S.off.add(c);save();render()};
+document.querySelectorAll('.radius button').forEach(b=>b.onclick=()=>{
+  S.r=+b.dataset.r;document.querySelectorAll('.radius button').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  if(S.lat!=null&&!S.demo) load();
+});
+render();
+}
+</script>
+</body>
+</html>
