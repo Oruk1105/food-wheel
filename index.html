@@ -87,6 +87,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
     <input id="addr" placeholder="或輸入地址 / 地標" autocomplete="street-address">
     <button id="go" class="ghost">搜尋</button>
     <button id="demo" class="ghost">看範例</button>
+    <button id="retry" hidden>重試</button>
   </div>
   <p id="status">點「用我的位置」開始。</p>
 </header>
@@ -212,30 +213,58 @@ const walk=m=>Math.max(1,Math.round(m/80))+' 分鐘步行';
 const mapUrl=p=>p.demo?'https://www.openstreetmap.org/':'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p.lat.toFixed(6)+','+p.lon.toFixed(6));
 const status=t=>{$('status').textContent=t};
 
-const EPS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
-async function fetchPlaces(){
-  const q=`[out:json][timeout:25];nwr["amenity"~"^(restaurant|fast_food|cafe|food_court|ice_cream)$"]["name"](around:${S.r},${S.lat},${S.lon});out center tags;`;
-  let err;
-  for(const ep of EPS){
-    try{
-      const res=await fetch(ep,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}});
-      if(!res.ok) throw new Error('HTTP '+res.status);
-      const j=await res.json();
-      return j.elements.map(e=>{const la=e.lat??e.center?.lat,lo=e.lon??e.center?.lon;return{id:e.type[0]+e.id,oh:e.tags.opening_hours||'',name:e.tags.name,lat:la,lon:lo,cat:classify(e.tags),cuisine:e.tags.cuisine||'',d:dist(S.lat,S.lon,la,lo)}}).filter(p=>p.lat!=null).sort((a,b)=>a.d-b.d);
-    }catch(e){err=e}
-  }
-  throw err||new Error('搜尋失敗');
+const EPS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+const httpErr=n=>Object.assign(new Error('HTTP '+n),{status:n});
+const why=e=>!navigator.onLine?'手機目前沒有網路':e.name==='AbortError'?'資料伺服器太久沒回應':e.status===429?'資料伺服器說查詢太頻繁，請等一分鐘再試':e.status>=500?'資料伺服器忙碌中（'+e.status+'）':e.status?'資料伺服器錯誤（'+e.status+'）':'連不上資料伺服器';
+// 先問第一台；5 秒沒回應就同時問下一台，哪台先回來就用哪台；每台最多等 15 秒
+function fetchPlaces(r){
+  const q=`[out:json][timeout:15];nwr["amenity"~"^(restaurant|fast_food|cafe|food_court|ice_cream)$"]["name"](around:${r},${S.lat},${S.lon});out center tags;`;
+  return new Promise((ok,fail)=>{
+    const ctls=[];let next=0,failed=0,done=false,timer,lastErr;
+    const launch=()=>{
+      clearTimeout(timer);
+      if(done||next>=EPS.length)return;
+      const i=next++,ctl=new AbortController();ctls.push(ctl);
+      if(i>0)status('資料伺服器比較慢，改問備用伺服器（'+(i+1)+'/'+EPS.length+'）…');
+      const kill=setTimeout(()=>ctl.abort(),15000);
+      fetch(EPS[i],{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal:ctl.signal})
+        .then(res=>{if(!res.ok)throw httpErr(res.status);return res.json()})
+        .then(j=>{if(!Array.isArray(j.elements)||(j.remark&&/runtime error|timed out|out of memory/i.test(j.remark)))throw httpErr(504);return j})
+        .then(j=>{clearTimeout(kill);if(done)return;done=true;clearTimeout(timer);ctls.forEach(c=>c!==ctl&&c.abort());ok(j)})
+        .catch(e=>{clearTimeout(kill);if(done)return;lastErr=e;if(++failed>=EPS.length){done=true;fail(lastErr)}else launch()});
+      timer=setTimeout(launch,5000);
+    };
+    launch();
+  });
 }
+const toPlaces=j=>j.elements.map(e=>{const la=e.lat??e.center?.lat,lo=e.lon??e.center?.lon;return{id:e.type[0]+e.id,oh:e.tags.opening_hours||'',name:e.tags.name,lat:la,lon:lo,cat:classify(e.tags),cuisine:e.tags.cuisine||''}}).filter(p=>p.lat!=null);
+// 快取：同一個地點（約 100 m 內）30 分鐘內不重複查詢；查過大範圍，切小範圍就不用再查
+const CK='fw-cache',TTL=30*60*1000;
+function cacheGet(){
+  const c=ld(CK,null);if(!c||Date.now()-c.t>TTL||c.r<S.r||dist(c.lat,c.lon,S.lat,S.lon)>100)return null;
+  return c.places;
+}
+function cachePut(list){try{localStorage.setItem(CK,JSON.stringify({t:Date.now(),lat:S.lat,lon:S.lon,r:S.r,places:list}))}catch(e){}}
+let loadId=0;
 async function load(){
-  S.demo=false;
-  status('正在搜尋方圓 '+fmtD(S.r)+' 的美食…');
+  const id=++loadId;
+  S.demo=false;$('retry').hidden=true;
+  let list=cacheGet(),cached=!!list;
   try{
-    S.places=await fetchPlaces();
-    if(!S.places.length){status('這個範圍內沒找到餐廳，試試擴大範圍。');}
-    else status('找到 '+S.places.length+' 家店。先轉類別，或直接轉店家！');
+    if(!list){
+      status('正在搜尋方圓 '+fmtD(S.r)+' 的美食…');
+      list=toPlaces(await fetchPlaces(S.r));
+      if(id!==loadId)return;
+      cachePut(list);
+    }
+    S.places=list.map(p=>({...p,d:dist(S.lat,S.lon,p.lat,p.lon)})).filter(p=>p.d<=S.r).sort((a,b)=>a.d-b.d);
+    if(!S.places.length)status('這個範圍內沒找到餐廳，試試擴大範圍。');
+    else status('找到 '+S.places.length+' 家店'+(cached?'（剛剛查過，直接沿用）':'')+'。先轉類別，或直接轉店家！');
     $('src').textContent='資料來自 OpenStreetMap，部分小店可能沒收錄。';
   }catch(e){
-    status('搜尋失敗（'+e.message+'），可能是網路被擋住了。可以先「看範例」。');
+    if(id!==loadId)return;
+    status('搜尋失敗：'+why(e)+'。按「重試」再試一次，或先「看範例」。');
+    $('retry').hidden=false;
     S.places=[];
   }
   render();
@@ -260,6 +289,7 @@ async function geocode(){
   }catch(e){status('地址查詢失敗（'+e.message+'）。')}
 }
 function demo(){
+  loadId++;$("retry").hidden=true;
   S.demo=true;S.lat=25.04;S.lon=121.53;
   const raw=[['阿財牛肉麵','麵食餃子'],['老四川麻辣火鍋','火鍋'],['鼎香小籠包','麵食餃子'],['一番拉麵','日料'],['鮨田壽司','日料'],['首爾部隊鍋','韓料'],['明洞炸雞','韓料'],['曼谷街頭泰式','東南亞'],['西貢河粉','東南亞'],['孟買咖哩屋','印度中東'],['港記茶餐廳','中式'],['家常小炒','中式'],['阿嬤便當','中式'],['Trattoria 小意','西餐'],['炭烤牛排館','西餐'],['夜市燒烤串','燒烤'],['燒肉達人','燒烤'],['街角漢堡','快餐'],['金拱門','快餐'],['晨光早餐店','小吃早餐'],['豆漿大王','小吃早餐'],['巷口咖啡','咖啡甜點'],['芒果冰屋','咖啡甜點'],['半糖奶茶','咖啡甜點']];
   const OH=['Mo-Su 11:00-21:00','Mo-Fr 11:00-14:00,17:00-21:00; Sa,Su off','24/7','','Tu-Su 17:00-02:00; Mo off','Mo-Sa 06:00-12:00','Mo-Su 10:00-22:00',''];
@@ -339,7 +369,7 @@ function showResult(x){
   $('again').onclick=spin;
 }
 
-$('gps').onclick=locate;$('go').onclick=geocode;$('demo').onclick=demo;
+$('gps').onclick=locate;$('retry').onclick=()=>{if(S.lat!=null)load()};$('go').onclick=geocode;$('demo').onclick=demo;
 $('addr').addEventListener('keydown',e=>{if(e.key==='Enter')geocode()});
 $('spin').onclick=spin;
 $('tCat').onclick=()=>setTab('cat');$('tPlace').onclick=()=>setTab('place');
