@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>今天吃什麼轉盤</title>
-<meta name="claude:search" content="用手機定位搜尋方圓一公里內的餐廳、小吃和咖啡店，按菜系自動分類後放到彩色轉盤上，轉一下決定今天吃什麼。可以先轉類別再轉店家，可以只看營業中的店，也能把不想吃的店加入黑名單。結果附距離、步行時間和地圖連結。類似美食輪盤、午餐抽籤、隨機選餐廳。">
+<meta name="claude:search" content="用手機定位搜尋方圓一公里內的餐廳、小吃和咖啡店，按菜系自動分類後放到彩色轉盤上，轉一下決定今天吃什麼。可以先轉類別再轉店家，轉店家時從附近全部店家裡抽，轉盤只顯示 12 格，可以只看營業中的店，也能把不想吃的店加入黑名單。結果附距離、步行時間和地圖連結。類似美食輪盤、午餐抽籤、隨機選餐廳。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&family=Noto+Sans+SC:wght@400;700&display=swap" rel="stylesheet">
 <style>
@@ -99,8 +99,9 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
     </div>
     <div class="filter" id="pf" hidden>
       <select id="catSel" aria-label="類別"></select>
-      <button id="shuffle">換一批</button>
+      <button id="shuffle">換一批顯示</button>
     </div>
+    <p class="note" id="wheelNote" hidden></p>
     <div class="wheelbox">
       <div class="pin"></div>
       <svg id="wheel" viewBox="-100 -100 200 200" role="img" aria-label="轉盤"></svg>
@@ -145,7 +146,7 @@ const CATS=[
  ['咖啡甜點',/^(coffee_shop|coffee|cafe|tea|bubble_tea|dessert|cake|bakery|ice_cream|donut|crepe|waffle|pastry|frozen_yogurt|juice)$/,/咖啡|奶茶|甜品|甜点|甜點|蛋糕|面包|麵包|烘焙|豆花|冰|茶|coffee|cafe|café|bakery/i],
  ['小吃早餐',/^(breakfast|snack|street_food|regional|local|bento|rice|soup|porridge)$/,/小吃|早餐|早点|早點|豆浆|豆漿|煎饼|煎餅|包子|肉圆|肉圓|蚵仔|卤|滷/],
 ];
-const S={lat:null,lon:null,r:1000,places:[],off:new Set(),tab:'cat',items:[],rot:0,busy:false,demo:false,catSel:'全部',openOnly:false,keepNA:true,black:{},shown:[]};
+const S={src:[],lat:null,lon:null,r:1000,places:[],off:new Set(),tab:'cat',items:[],rot:0,busy:false,demo:false,catSel:'全部',openOnly:false,keepNA:true,black:{},shown:[]};
 const ld=(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}};
 ld('fw-off',[]).forEach(c=>S.off.add(c));
 S.black=ld('fw-black',{});S.openOnly=ld('fw-open',false);S.keepNA=ld('fw-na',true);
@@ -307,7 +308,10 @@ function ban(p){if(!p)return;S.black[p.id]={name:p.name,cat:p.cat};save();status
 function pick(arr,n){const a=arr.slice();for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a.slice(0,n)}
 function buildItems(){
   if(S.tab==='cat'){S.items=cats().filter(([c])=>!S.off.has(c)).map(([c,n])=>({label:c,cat:c,n}))}
-  else{const src=pool().filter(p=>S.catSel==='全部'||p.cat===S.catSel);S.items=pick(src,12).map(p=>({label:p.name,place:p}))}
+  else{S.src=pool().filter(p=>S.catSel==='全部'||p.cat===S.catSel);S.items=pick(S.src,12).map(p=>({label:p.name,place:p}))}
+  const many=S.tab==='place'&&S.src.length>12;
+  $('wheelNote').hidden=!many;
+  if(many)$('wheelNote').textContent='轉盤只畫得下 12 家，但每次都是從全部 '+S.src.length+' 家裡抽，每家機會一樣。抽中的店會出現在指針停下的那一格。';
 }
 function drawWheel(){
   const w=$('wheel'),it=S.items,n=it.length;
@@ -347,13 +351,23 @@ function spin(){
   if(S.busy) return;
   if(!S.items.length){status(S.places.length?'所有類別都被排除了，點一下類別把它加回來。':'先定位或看範例，才有東西可以轉喔。');return}
   S.busy=true;$('spin').disabled=true;$('result').hidden=true;
-  const n=S.items.length,i=Math.random()*n|0,seg=360/n;
+  const n=S.items.length,seg=360/n,calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let i=Math.random()*n|0,win=S.items[i];
+  // 轉店家：從全部店家抽，不只轉盤上那 12 家；抽中的若不在盤上，轉動中把它換進指針要停的那一格
+  if(S.tab==='place'&&S.src.length>n){
+    const w=S.src[Math.random()*S.src.length|0],k=S.items.findIndex(x=>x.place===w);
+    win={label:w.name,place:w};
+    if(k>=0)i=k;else{const swap=()=>{if(S.busy){S.items[i]=win;drawWheel()}};calm?swap():setTimeout(swap,900)}
+  }
   const target=-(i+.5)*seg+(Math.random()-.5)*seg*.7;
   const cur=((S.rot%360)+360)%360,want=((target%360)+360)%360;
   S.rot+=360*6+((want-cur+360)%360);
   $('wheel').style.transform=`rotate(${S.rot}deg)`;
-  const done=()=>{S.busy=false;$('spin').disabled=false;showResult(S.items[i])};
-  matchMedia('(prefers-reduced-motion: reduce)').matches?setTimeout(done,50):setTimeout(done,4300);
+  const done=()=>{
+    // 把角度收回 0～360 度，避免轉很多次後數字太大
+    const w=$('wheel');w.style.transition='none';S.rot=((S.rot%360)+360)%360;w.style.transform=`rotate(${S.rot}deg)`;w.getBoundingClientRect();w.style.transition='';
+    S.busy=false;$('spin').disabled=false;showResult(win)};
+  setTimeout(done,calm?50:4300);
 }
 function showResult(x){
   const r=$('result');r.hidden=false;
@@ -374,7 +388,7 @@ $('addr').addEventListener('keydown',e=>{if(e.key==='Enter')geocode()});
 $('spin').onclick=spin;
 $('tCat').onclick=()=>setTab('cat');$('tPlace').onclick=()=>setTab('place');
 $('catSel').onchange=e=>{S.catSel=e.target.value;render()};
-$('shuffle').onclick=()=>{buildItems();drawWheel()};
+$('shuffle').onclick=()=>{if(!S.busy){buildItems();drawWheel()}};
 $('chips').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const c=b.dataset.c;S.off.has(c)?S.off.delete(c):S.off.add(c);save();render()};
 $('list').onclick=e=>{const b=e.target.closest('.x');if(b)ban(S.shown[+b.dataset.i])};
 $('blList').onclick=e=>{const b=e.target.closest('.x');if(!b)return;const n=S.black[b.dataset.id]?.name;delete S.black[b.dataset.id];save();status('已把「'+n+'」移出黑名單。');render()};
