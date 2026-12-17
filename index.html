@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>今天吃什麼轉盤</title>
-<meta name="claude:search" content="用手機定位搜尋方圓一公里內的餐廳、小吃和咖啡店，按菜系自動分類後放到彩色轉盤上，轉一下決定今天吃什麼。可以先轉類別再轉店家，結果附距離、步行時間和地圖連結。類似美食輪盤、午餐抽籤、隨機選餐廳。">
+<meta name="claude:search" content="用手機定位搜尋方圓一公里內的餐廳、小吃和咖啡店，按菜系自動分類後放到彩色轉盤上，轉一下決定今天吃什麼。可以先轉類別再轉店家，可以只看營業中的店，也能把不想吃的店加入黑名單。結果附距離、步行時間和地圖連結。類似美食輪盤、午餐抽籤、隨機選餐廳。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&family=Noto+Sans+SC:wght@400;700&display=swap" rel="stylesheet">
 <style>
@@ -44,6 +44,7 @@ main{max-width:1240px;margin:0 auto;padding:20px max(16px,4vw) 40px;display:grid
 #result .act{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 #result a,#result button{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:12px;background:#1d1a17;color:#fff;text-decoration:none;font-weight:700}
 #result button.alt{background:#fff;color:#1d1a17}
+#result button.ban{background:none;color:#1d1a17;text-decoration:underline;padding:0 6px}
 h3{font:700 18px/1.3 "Noto Sans SC",sans-serif;margin:0 0 10px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{background:var(--soft);color:var(--ink);border:2px solid transparent;font-weight:400;padding:0 12px}
@@ -60,6 +61,20 @@ li span{grid-row:1/3;grid-column:2;align-self:center;font-weight:700;color:var(-
 .radius{display:flex;gap:6px;margin-top:12px;align-items:center;flex-wrap:wrap}
 .radius button{background:var(--soft);color:var(--ink);padding:0 12px}
 .radius button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+li{grid-template-columns:minmax(0,1fr) auto auto}
+li .x{grid-row:1/3;grid-column:3;align-self:center;background:var(--soft);color:var(--mute);font-weight:400;font-size:14px;padding:0 10px;min-height:40px}
+li .x:hover{color:var(--red)}
+.tag{display:inline-block;font-size:12px;padding:0 6px;border-radius:6px;margin-left:6px;vertical-align:1px;font-weight:700;font-style:normal}
+.tag.on{background:#2f9e6b;color:#fff}.tag.off{background:var(--line);color:var(--mute)}.tag.na{border:1px solid var(--line);color:var(--mute);font-weight:400}
+.opts{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap}
+.opts button{background:var(--soft);color:var(--ink);padding:0 12px;font-weight:400}
+.opts button[aria-pressed=true]{background:#2f9e6b;color:#fff;font-weight:700}
+[hidden]{display:none!important}
+details{margin-top:16px;background:var(--soft);border-radius:14px;padding:4px 14px}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:700}
+#blList{margin:0 0 8px;border:0}
+#blList li span{color:var(--ink);font-weight:400;grid-row:1;grid-column:1}
+#blClear{background:none;color:var(--red);padding:0;min-height:40px}
 @media(prefers-reduced-motion:reduce){#wheel{transition-duration:.01s}}
 </style>
 </head>
@@ -100,6 +115,11 @@ li span{grid-row:1/3;grid-column:2;align-self:center;font-weight:700;color:var(-
       <button data-r="1000" aria-pressed="true">1 km</button>
       <button data-r="2000" aria-pressed="false">2 km</button>
     </div>
+    <div class="opts">
+      <button id="openOnly" aria-pressed="false">只看營業中</button>
+      <button id="keepNA" aria-pressed="true" hidden>含營業時間不明的店</button>
+    </div>
+    <details id="bl"><summary id="blSum">黑名單（0）</summary><ol id="blList"></ol><button id="blClear">全部清除</button></details>
     <p class="note" id="src">資料來自 OpenStreetMap，部分小店可能沒收錄。</p>
     <ol id="list"></ol>
   </section>
@@ -124,9 +144,56 @@ const CATS=[
  ['咖啡甜點',/^(coffee_shop|coffee|cafe|tea|bubble_tea|dessert|cake|bakery|ice_cream|donut|crepe|waffle|pastry|frozen_yogurt|juice)$/,/咖啡|奶茶|甜品|甜点|甜點|蛋糕|面包|麵包|烘焙|豆花|冰|茶|coffee|cafe|café|bakery/i],
  ['小吃早餐',/^(breakfast|snack|street_food|regional|local|bento|rice|soup|porridge)$/,/小吃|早餐|早点|早點|豆浆|豆漿|煎饼|煎餅|包子|肉圆|肉圓|蚵仔|卤|滷/],
 ];
-const S={lat:null,lon:null,r:1000,places:[],off:new Set(),tab:'cat',items:[],rot:0,busy:false,demo:false,catSel:'全部'};
-try{(JSON.parse(localStorage.getItem('fw-off')||'[]')).forEach(c=>S.off.add(c))}catch(e){}
-const save=()=>{try{localStorage.setItem('fw-off',JSON.stringify([...S.off]))}catch(e){}};
+const S={lat:null,lon:null,r:1000,places:[],off:new Set(),tab:'cat',items:[],rot:0,busy:false,demo:false,catSel:'全部',openOnly:false,keepNA:true,black:{},shown:[]};
+const ld=(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}};
+ld('fw-off',[]).forEach(c=>S.off.add(c));
+S.black=ld('fw-black',{});S.openOnly=ld('fw-open',false);S.keepNA=ld('fw-na',true);
+const save=()=>{try{localStorage.setItem('fw-off',JSON.stringify([...S.off]));localStorage.setItem('fw-black',JSON.stringify(S.black));localStorage.setItem('fw-open',JSON.stringify(S.openOnly));localStorage.setItem('fw-na',JSON.stringify(S.keepNA))}catch(e){}};
+
+// 解析 OSM opening_hours 常見格式；看不懂就回傳 null（時間不明）
+const DAYS=['Mo','Tu','We','Th','Fr','Sa','Su'];
+function parseDays(str){
+  const set=new Set();
+  for(const part of str.split(',')){
+    const x=part.trim();if(x==='PH'||x==='SH')continue;
+    const m=x.match(/^(Mo|Tu|We|Th|Fr|Sa|Su)(?:\s*-\s*(Mo|Tu|We|Th|Fr|Sa|Su))?$/);if(!m)return null;
+    const a=DAYS.indexOf(m[1]),b=m[2]?DAYS.indexOf(m[2]):a;
+    for(let i=a;;i=(i+1)%7){set.add(i);if(i===b)break}
+  }
+  return set;
+}
+function parseTimes(str){
+  if(/^(off|closed)$/i.test(str))return [];
+  const out=[];
+  for(const part of str.split(',')){
+    const m=part.trim().match(/^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\+?$/);if(!m)return null;
+    const a=m[1]*60+(+m[2]);let b=m[3]*60+(+m[4]);if(b<=a)b+=1440;out.push([a,b]);
+  }
+  return out;
+}
+function parseOH(oh){
+  oh=(oh||'').trim();if(!oh)return null;
+  if(oh==='24/7')return Array(7).fill([[0,1440]]);
+  const week=Array(7).fill(null);
+  for(let rule of oh.split(/\s*;\s*|(?<=\d|off|closed)\s*,\s*(?=(?:Mo|Tu|We|Th|Fr|Sa|Su|PH)\b)/)){
+    rule=rule.trim();if(!rule)continue;
+    if(/^(PH|SH)\b/.test(rule))continue;
+    const m=rule.match(/^([A-Z][A-Za-z ,\-]*?)\s+(\d.*|off|closed)$/);
+    let days,times;
+    if(m){days=parseDays(m[1]);times=parseTimes(m[2])}
+    else if(/^\d/.test(rule)){days=new Set([0,1,2,3,4,5,6]);times=parseTimes(rule)}
+    else return null;
+    if(!days||!times)return null;
+    days.forEach(d=>week[d]=times);
+  }
+  return week;
+}
+function openNow(p,now=new Date()){
+  if(p.week===undefined)p.week=parseOH(p.oh);
+  const w=p.week;if(!w)return null;
+  const d=(now.getDay()+6)%7,y=(d+6)%7,t=now.getHours()*60+now.getMinutes();
+  return (w[d]||[]).some(([a,b])=>t>=a&&t<b)||(w[y]||[]).some(([a,b])=>b>1440&&t+1440<b);
+}
 
 function classify(t){
   const toks=(t.cuisine||'').toLowerCase().split(/[;,]\s*/).filter(Boolean);
@@ -154,7 +221,7 @@ async function fetchPlaces(){
       const res=await fetch(ep,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}});
       if(!res.ok) throw new Error('HTTP '+res.status);
       const j=await res.json();
-      return j.elements.map(e=>{const la=e.lat??e.center?.lat,lo=e.lon??e.center?.lon;return{name:e.tags.name,lat:la,lon:lo,cat:classify(e.tags),cuisine:e.tags.cuisine||'',d:dist(S.lat,S.lon,la,lo)}}).filter(p=>p.lat!=null).sort((a,b)=>a.d-b.d);
+      return j.elements.map(e=>{const la=e.lat??e.center?.lat,lo=e.lon??e.center?.lon;return{id:e.type[0]+e.id,oh:e.tags.opening_hours||'',name:e.tags.name,lat:la,lon:lo,cat:classify(e.tags),cuisine:e.tags.cuisine||'',d:dist(S.lat,S.lon,la,lo)}}).filter(p=>p.lat!=null).sort((a,b)=>a.d-b.d);
     }catch(e){err=e}
   }
   throw err||new Error('搜尋失敗');
@@ -195,14 +262,18 @@ async function geocode(){
 function demo(){
   S.demo=true;S.lat=25.04;S.lon=121.53;
   const raw=[['阿財牛肉麵','麵食餃子'],['老四川麻辣火鍋','火鍋'],['鼎香小籠包','麵食餃子'],['一番拉麵','日料'],['鮨田壽司','日料'],['首爾部隊鍋','韓料'],['明洞炸雞','韓料'],['曼谷街頭泰式','東南亞'],['西貢河粉','東南亞'],['孟買咖哩屋','印度中東'],['港記茶餐廳','中式'],['家常小炒','中式'],['阿嬤便當','中式'],['Trattoria 小意','西餐'],['炭烤牛排館','西餐'],['夜市燒烤串','燒烤'],['燒肉達人','燒烤'],['街角漢堡','快餐'],['金拱門','快餐'],['晨光早餐店','小吃早餐'],['豆漿大王','小吃早餐'],['巷口咖啡','咖啡甜點'],['芒果冰屋','咖啡甜點'],['半糖奶茶','咖啡甜點']];
-  S.places=raw.map(([name,cat],i)=>{const a=i*2.4,rr=80+((i*137)%880);const lat=S.lat+Math.cos(a)*rr/111000,lon=S.lon+Math.sin(a)*rr/101000;return{name,cat,lat,lon,d:dist(S.lat,S.lon,lat,lon),demo:true}}).sort((a,b)=>a.d-b.d);
+  const OH=['Mo-Su 11:00-21:00','Mo-Fr 11:00-14:00,17:00-21:00; Sa,Su off','24/7','','Tu-Su 17:00-02:00; Mo off','Mo-Sa 06:00-12:00','Mo-Su 10:00-22:00',''];
+  S.places=raw.map(([name,cat],i)=>{const a=i*2.4,rr=80+((i*137)%880);const lat=S.lat+Math.cos(a)*rr/111000,lon=S.lon+Math.sin(a)*rr/101000;return{id:'demo'+i,oh:OH[i%OH.length],name,cat,lat,lon,d:dist(S.lat,S.lon,lat,lon),demo:true}}).sort((a,b)=>a.d-b.d);
   status('這是範例資料。用你的位置就會換成真實的附近店家。');
   $('src').textContent='範例資料，店名為虛構。';
   render();
 }
 
-const pool=()=>S.places.filter(p=>!S.off.has(p.cat));
-const cats=()=>{const m=new Map();S.places.forEach(p=>m.set(p.cat,(m.get(p.cat)||0)+1));return [...m].sort((a,b)=>b[1]-a[1])};
+const base=()=>S.places.filter(p=>{if(S.black[p.id])return false;if(!S.openOnly)return true;const o=openNow(p);return o===true||(o===null&&S.keepNA)});
+const pool=()=>base().filter(p=>!S.off.has(p.cat));
+const cats=()=>{const m=new Map();base().forEach(p=>m.set(p.cat,(m.get(p.cat)||0)+1));return [...m].sort((a,b)=>b[1]-a[1])};
+const tag=p=>{const o=openNow(p);return o===true?'<i class="tag on">營業中</i>':o===false?'<i class="tag off">休息中</i>':'<i class="tag na">時間不明</i>'};
+function ban(p){if(!p)return;S.black[p.id]={name:p.name,cat:p.cat};save();status('已把「'+p.name+'」加入黑名單，之後不會出現在轉盤上。');render()}
 function pick(arr,n){const a=arr.slice();for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a.slice(0,n)}
 function buildItems(){
   if(S.tab==='cat'){S.items=cats().filter(([c])=>!S.off.has(c)).map(([c,n])=>({label:c,cat:c,n}))}
@@ -229,7 +300,13 @@ function render(){
   if(!opts.includes(S.catSel)) S.catSel='全部';
   $('catSel').innerHTML=opts.map(c=>`<option ${c===S.catSel?'selected':''}>${esc(c)}</option>`).join('');
   const list=pool().filter(p=>S.tab==='cat'||S.catSel==='全部'||p.cat===S.catSel);
-  $('list').innerHTML=list.slice(0,80).map(p=>`<li><a href="${esc(mapUrl(p))}" target="_blank" rel="noopener">${esc(p.name)}</a><small>${esc(p.cat)}${p.cuisine?' · '+esc(p.cuisine.replace(/_/g,' ')):''}</small><span>${fmtD(p.d)}</span></li>`).join('');
+  S.shown=list.slice(0,80);
+  $('list').innerHTML=S.shown.map((p,i)=>`<li><a href="${esc(mapUrl(p))}" target="_blank" rel="noopener">${esc(p.name)}</a><small>${esc(p.cat)}${p.cuisine?' · '+esc(p.cuisine.replace(/_/g,' ')):''}${tag(p)}</small><span>${fmtD(p.d)}</span><button class="x" data-i="${i}" aria-label="把 ${esc(p.name)} 加入黑名單">不要</button></li>`).join('')||(S.places.length?'<p class="note">目前條件下沒有店家。</p>':'');
+  const bl=Object.entries(S.black);
+  $('blSum').textContent='黑名單（'+bl.length+'）';
+  $('blList').innerHTML=bl.length?bl.map(([id,b])=>`<li><span>${esc(b.name)}</span><small>${esc(b.cat)}</small><button class="x" data-id="${esc(id)}">移除</button></li>`).join(''):'<p class="note">按店家旁的「不要」或結果裡的「加入黑名單」，就會記在這裡。</p>';
+  $('blClear').hidden=!bl.length;
+  $('openOnly').setAttribute('aria-pressed',S.openOnly);$('keepNA').setAttribute('aria-pressed',S.keepNA);$('keepNA').hidden=!S.openOnly;
   buildItems();drawWheel();
 }
 function setTab(t){
@@ -255,7 +332,9 @@ function showResult(x){
     $('toPlace').onclick=()=>{S.catSel=x.cat;setTab('place');r.hidden=true};
   }else{
     const p=x.place;
-    r.innerHTML=`<p>${esc(p.cat)} · ${fmtD(p.d)} · ${walk(p.d)}</p><h2>${esc(p.name)}</h2><div class="act"><a href="${esc(mapUrl(p))}" target="_blank" rel="noopener">開啟地圖導航</a><button class="alt" id="again">不想吃，再轉</button></div>`;
+    const o=openNow(p);
+    r.innerHTML=`<p>${esc(p.cat)} · ${fmtD(p.d)} · ${walk(p.d)} · ${o===true?'營業中':o===false?'休息中':'營業時間不明'}</p><h2>${esc(p.name)}</h2><div class="act"><a href="${esc(mapUrl(p))}" target="_blank" rel="noopener">開啟地圖導航</a><button class="alt" id="again">不想吃，再轉</button><button class="ban" id="banIt">加入黑名單</button></div>`;
+    $('banIt').onclick=()=>{ban(p);r.hidden=true};
   }
   $('again').onclick=spin;
 }
@@ -267,6 +346,11 @@ $('tCat').onclick=()=>setTab('cat');$('tPlace').onclick=()=>setTab('place');
 $('catSel').onchange=e=>{S.catSel=e.target.value;render()};
 $('shuffle').onclick=()=>{buildItems();drawWheel()};
 $('chips').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const c=b.dataset.c;S.off.has(c)?S.off.delete(c):S.off.add(c);save();render()};
+$('list').onclick=e=>{const b=e.target.closest('.x');if(b)ban(S.shown[+b.dataset.i])};
+$('blList').onclick=e=>{const b=e.target.closest('.x');if(!b)return;const n=S.black[b.dataset.id]?.name;delete S.black[b.dataset.id];save();status('已把「'+n+'」移出黑名單。');render()};
+$('blClear').onclick=()=>{S.black={};save();status('黑名單已清空。');render()};
+$('openOnly').onclick=()=>{S.openOnly=!S.openOnly;save();render();if(S.places.length)status(S.openOnly?'只顯示營業中的店，共 '+base().length+' 家。':'顯示全部店家，共 '+base().length+' 家。')};
+$('keepNA').onclick=()=>{S.keepNA=!S.keepNA;save();render();status((S.keepNA?'包含':'不含')+'營業時間不明的店，共 '+base().length+' 家。')};
 document.querySelectorAll('.radius button').forEach(b=>b.onclick=()=>{
   S.r=+b.dataset.r;document.querySelectorAll('.radius button').forEach(x=>x.setAttribute('aria-pressed',x===b));
   if(S.lat!=null&&!S.demo) load();
